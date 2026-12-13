@@ -176,7 +176,7 @@ export function RoomPage() {
         </Modal>
       )}
       {openPanel === "song" && (
-        <Modal title="Song mode" onClose={() => setOpenPanel(null)}>
+        <Modal title="Song mode" onClose={() => setOpenPanel(null)} width={440}>
           <SongPanel />
         </Modal>
       )}

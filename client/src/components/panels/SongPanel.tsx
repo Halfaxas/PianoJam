@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import type { SongPlayMode } from "@pianojam/shared";
+import { useEffect, useId, useRef, useState } from "react";
+import type { SongControl } from "@pianojam/shared";
 import { SONG_LIMITS } from "@pianojam/shared";
 import { useDisplayStore } from "../../state/displayStore";
 import { useIsAdmin } from "../../state/roomStore";
@@ -115,197 +115,340 @@ function SongPicker({ onClose, showBack }: { onClose: () => void; showBack: bool
   );
 }
 
-/** Admin: room-wide transport (play/pause/stop, seek, tempo, transpose). */
-function Transport() {
-  const song = useSongStore((s) => s.song);
-  const playback = useSongStore((s) => s.playback);
-  const [modeChoice, setModeChoice] = useState<SongPlayMode>("play");
-  const [pos, setPos] = useState(0);
-  const [ratePct, setRatePct] = useState(Math.round((playback?.rate ?? 1) * 100));
-  const dragging = useRef(false);
+const emitControl = (control: SongControl) => getSocket().emit("song:control", control);
 
-  // Follow the live position while not dragging the seek slider.
-  useEffect(() => {
-    const t = setInterval(() => {
-      if (!dragging.current) setPos(currentPositionSec());
-    }, 200);
-    return () => clearInterval(t);
-  }, []);
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
-  // Track rate changes made elsewhere (e.g. an earlier session).
-  useEffect(() => {
-    setRatePct(Math.round((playback?.rate ?? 1) * 100));
-  }, [playback?.rate]);
+const TEMPO_STEP_PCT = 5;
+const MIN_TEMPO_PCT = Math.round(SONG_LIMITS.minRate * 100);
+const MAX_TEMPO_PCT = Math.round(SONG_LIMITS.maxRate * 100);
 
-  if (!song) return null;
-  const state = playback?.state ?? "stopped";
-  const transpose = playback?.transpose ?? 0;
-
+/**
+ * A compact "- value +" control. The value itself is a button that resets
+ * to the default. Read-only (no buttons) for players who can't change it.
+ */
+function Stepper({
+  label,
+  value,
+  readOnly,
+  canDecrease,
+  canIncrease,
+  isDefault,
+  onDecrease,
+  onIncrease,
+  onReset,
+  decreaseLabel,
+  increaseLabel,
+  resetLabel,
+}: {
+  label: string;
+  value: string;
+  readOnly: boolean;
+  canDecrease: boolean;
+  canIncrease: boolean;
+  isDefault: boolean;
+  onDecrease: () => void;
+  onIncrease: () => void;
+  onReset: () => void;
+  decreaseLabel: string;
+  increaseLabel: string;
+  resetLabel: string;
+}) {
+  const labelId = useId();
   return (
-    <div className="song-transport">
-      <span className="mode-picker-label">Room session (you control everyone's view)</span>
-      {state === "stopped" ? (
-        <div className="segmented">
+    <div className="stepper-field">
+      <span className="stepper-label" id={labelId}>
+        {label}
+      </span>
+      <div
+        className={`stepper${readOnly ? " read-only" : ""}`}
+        role="group"
+        aria-labelledby={labelId}
+      >
+        {!readOnly && (
           <button
-            className={`segment${modeChoice === "play" ? " selected" : ""}`}
-            aria-pressed={modeChoice === "play"}
-            onClick={() => setModeChoice("play")}
-            title="The song plays by itself; everyone can play along"
-          >
-            <Icon name="play" size={12} /> Playback
-          </button>
-          <button
-            className={`segment${modeChoice === "keepup" ? " selected" : ""}`}
-            aria-pressed={modeChoice === "keepup"}
-            onClick={() => setModeChoice("keepup")}
-            title="The song is silent and everyone is graded on playing it"
-          >
-            <Icon name="flag" size={12} /> Keep up
-          </button>
-        </div>
-      ) : (
-        <div className="hint">
-          {playback?.mode === "keepup"
-            ? "Keep up session: everyone is graded against the song."
-            : "Playback session: the song plays for everyone."}
-        </div>
-      )}
-      <div className="transport-buttons">
-        {state !== "playing" ? (
-          <button
-            className="btn primary"
-            onClick={() => getSocket().emit("song:control", { type: "play", mode: modeChoice })}
-          >
-            <Icon name="play" size={14} /> {state === "paused" ? "Resume" : "Start"}
-          </button>
-        ) : (
-          <button
-            className="btn ghost"
-            onClick={() => getSocket().emit("song:control", { type: "pause" })}
-          >
-            <Icon name="pause" size={14} /> Pause
-          </button>
-        )}
-        <button
-          className="btn ghost"
-          disabled={state === "stopped"}
-          onClick={() => getSocket().emit("song:control", { type: "stop" })}
-        >
-          <Icon name="stop" size={14} /> Stop
-        </button>
-        <span className="song-time">
-          {formatTime(pos)} / {formatTime(song.durationSec)}
-        </span>
-      </div>
-      <input
-        type="range"
-        min={0}
-        max={Math.ceil(song.durationSec)}
-        step={0.1}
-        value={Math.min(Math.max(pos, 0), song.durationSec)}
-        disabled={state === "stopped"}
-        onChange={(e) => {
-          dragging.current = true;
-          setPos(Number(e.target.value));
-        }}
-        onPointerUp={(e) => {
-          dragging.current = false;
-          getSocket().emit("song:control", {
-            type: "seek",
-            positionSec: Number((e.target as HTMLInputElement).value),
-          });
-        }}
-        onKeyUp={(e) => {
-          // Keyboard seeking commits too; pointerup never fires for it.
-          dragging.current = false;
-          getSocket().emit("song:control", {
-            type: "seek",
-            positionSec: Number((e.target as HTMLInputElement).value),
-          });
-        }}
-        onBlur={() => {
-          dragging.current = false;
-        }}
-        aria-label="Seek"
-        title="Seek"
-      />
-      <label>
-        Tempo: {ratePct}%
-        <input
-          type="range"
-          min={SONG_LIMITS.minRate * 100}
-          max={SONG_LIMITS.maxRate * 100}
-          step={5}
-          value={ratePct}
-          onChange={(e) => setRatePct(Number(e.target.value))}
-          onPointerUp={() =>
-            getSocket().emit("song:control", { type: "rate", rate: ratePct / 100 })
-          }
-          onKeyUp={(e) =>
-            getSocket().emit("song:control", {
-              type: "rate",
-              rate: Number((e.target as HTMLInputElement).value) / 100,
-            })
-          }
-        />
-      </label>
-      <div className="row-between">
-        <span className="mode-picker-label">
-          Transpose: {transpose > 0 ? `+${transpose}` : transpose} st
-        </span>
-        <span>
-          <button
-            className="btn ghost small"
-            aria-label="Transpose down one semitone"
-            disabled={transpose <= -SONG_LIMITS.maxTranspose}
-            onClick={() =>
-              getSocket().emit("song:control", { type: "transpose", semitones: transpose - 1 })
-            }
+            type="button"
+            className="stepper-btn"
+            aria-label={decreaseLabel}
+            disabled={!canDecrease}
+            onClick={onDecrease}
           >
             −
-          </button>{" "}
+          </button>
+        )}
+        {readOnly ? (
+          <span className="stepper-value">{value}</span>
+        ) : (
           <button
-            className="btn ghost small"
-            aria-label="Transpose up one semitone"
-            disabled={transpose >= SONG_LIMITS.maxTranspose}
-            onClick={() =>
-              getSocket().emit("song:control", { type: "transpose", semitones: transpose + 1 })
-            }
+            type="button"
+            className="stepper-value"
+            title={isDefault ? undefined : resetLabel}
+            aria-label={`${label} ${value}${isDefault ? "" : `. ${resetLabel}`}`}
+            disabled={isDefault}
+            onClick={onReset}
+          >
+            {value}
+          </button>
+        )}
+        {!readOnly && (
+          <button
+            type="button"
+            className="stepper-btn"
+            aria-label={increaseLabel}
+            disabled={!canIncrease}
+            onClick={onIncrease}
           >
             +
           </button>
-        </span>
+        )}
       </div>
     </div>
   );
 }
 
-/** Any player: solo Wait-mode practice over the loaded song. */
-function SoloSection() {
+/**
+ * The room player: plays the song for everyone. Transport (play/pause,
+ * stop), a seek bar with elapsed and total time, then tempo and transpose.
+ * Only the admin can operate it; everyone else sees its state.
+ */
+function PlayerSection() {
+  const isAdmin = useIsAdmin();
   const song = useSongStore((s) => s.song);
   const playback = useSongStore((s) => s.playback);
-  const solo = useSongStore((s) => s.solo);
-  // Admins already have a primary Start in the transport above; keep one
-  // dominant action per panel.
-  const isAdmin = useIsAdmin();
-  if (!song) return null;
+  const state = playback?.state ?? "stopped";
+  const rate = playback?.rate ?? 1;
+  const transposeNow = playback?.transpose ?? 0;
 
+  // Live position for the UI only; the engine owns the clock.
+  const [pos, setPos] = useState(0);
+  const dragging = useRef(false);
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (dragging.current) return;
+      const shared = useSongStore.getState().playback;
+      setPos(shared && shared.state !== "stopped" ? currentPositionSec() : 0);
+    }, 200);
+    return () => clearInterval(t);
+  }, []);
+
+  // Local copies so quick repeated clicks step from the latest value
+  // instead of the last server echo.
+  const [tempoPct, setTempoPct] = useState(Math.round(rate * 100));
+  const [transpose, setTranspose] = useState(transposeNow);
+  useEffect(() => setTempoPct(Math.round(rate * 100)), [rate]);
+  useEffect(() => setTranspose(transposeNow), [transposeNow]);
+
+  if (!song) return null;
+  const duration = song.durationSec;
+  const shownPos = clamp(pos, 0, duration);
+  const fillPct = duration > 0 ? (shownPos / duration) * 100 : 0;
+
+  const setTempo = (pct: number) => {
+    const next = clamp(pct, MIN_TEMPO_PCT, MAX_TEMPO_PCT);
+    setTempoPct(next);
+    emitControl({ type: "rate", rate: next / 100 });
+  };
+  const setSemitones = (st: number) => {
+    const next = clamp(st, -SONG_LIMITS.maxTranspose, SONG_LIMITS.maxTranspose);
+    setTranspose(next);
+    emitControl({ type: "transpose", semitones: next });
+  };
+  const commitSeek = (value: number) => {
+    dragging.current = false;
+    emitControl({ type: "seek", positionSec: value });
+  };
+
+  const status =
+    state === "stopped"
+      ? null
+      : state === "paused"
+        ? "Paused"
+        : playback?.mode === "keepup"
+          ? "Room challenge"
+          : "Playing";
+
+  return (
+    <section className="song-section" aria-labelledby="song-player-title">
+      <div className="song-section-head">
+        <h3 className="song-section-title" id="song-player-title">
+          Player
+        </h3>
+        {status && (
+          <span className={`song-status${state === "playing" ? " live" : ""}`}>{status}</span>
+        )}
+      </div>
+
+      <div className="player-transport">
+        {isAdmin && (
+          <>
+            <button
+              className="btn primary player-btn"
+              aria-label={
+                state === "playing" ? "Pause" : state === "paused" ? "Resume" : "Play for the room"
+              }
+              title={state === "playing" ? "Pause" : state === "paused" ? "Resume" : "Play for the room"}
+              onClick={() =>
+                emitControl(state === "playing" ? { type: "pause" } : { type: "play", mode: "play" })
+              }
+            >
+              <Icon name={state === "playing" ? "pause" : "play"} size={16} />
+            </button>
+            <button
+              className="btn ghost player-btn"
+              aria-label="Stop"
+              title="Stop"
+              disabled={state === "stopped"}
+              onClick={() => emitControl({ type: "stop" })}
+            >
+              <Icon name="stop" size={16} />
+            </button>
+          </>
+        )}
+        <span className="player-time" aria-hidden="true">
+          {formatTime(shownPos)}
+        </span>
+        {isAdmin ? (
+          <input
+            type="range"
+            className="scrubber"
+            style={{ "--fill": `${fillPct}%` } as React.CSSProperties}
+            min={0}
+            max={Math.ceil(duration)}
+            step={0.1}
+            value={shownPos}
+            disabled={state === "stopped"}
+            aria-label="Position"
+            aria-valuetext={`${formatTime(shownPos)} of ${formatTime(duration)}`}
+            title={state === "stopped" ? "Press play to seek" : "Position"}
+            onChange={(e) => {
+              dragging.current = true;
+              setPos(Number(e.target.value));
+            }}
+            onPointerUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+            // Keyboard seeking commits too; pointerup never fires for it.
+            onKeyUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+            onBlur={() => {
+              dragging.current = false;
+            }}
+          />
+        ) : (
+          <div
+            className="progress"
+            role="progressbar"
+            aria-label="Position"
+            aria-valuemin={0}
+            aria-valuemax={Math.ceil(duration)}
+            aria-valuenow={Math.round(shownPos)}
+            aria-valuetext={`${formatTime(shownPos)} of ${formatTime(duration)}`}
+          >
+            <i style={{ width: `${fillPct}%` }} />
+          </div>
+        )}
+        <span className="player-time" aria-hidden="true">
+          {formatTime(duration)}
+        </span>
+      </div>
+
+      <div className="player-settings">
+        <Stepper
+          label="Tempo"
+          value={`${tempoPct}%`}
+          readOnly={!isAdmin}
+          canDecrease={tempoPct > MIN_TEMPO_PCT}
+          canIncrease={tempoPct < MAX_TEMPO_PCT}
+          isDefault={tempoPct === 100}
+          onDecrease={() => setTempo(tempoPct - TEMPO_STEP_PCT)}
+          onIncrease={() => setTempo(tempoPct + TEMPO_STEP_PCT)}
+          onReset={() => setTempo(100)}
+          decreaseLabel="Slower"
+          increaseLabel="Faster"
+          resetLabel="Reset to 100%"
+        />
+        <Stepper
+          label="Transpose"
+          value={`${transpose > 0 ? "+" : ""}${transpose} st`}
+          readOnly={!isAdmin}
+          canDecrease={transpose > -SONG_LIMITS.maxTranspose}
+          canIncrease={transpose < SONG_LIMITS.maxTranspose}
+          isDefault={transpose === 0}
+          onDecrease={() => setSemitones(transpose - 1)}
+          onIncrease={() => setSemitones(transpose + 1)}
+          onReset={() => setSemitones(0)}
+          decreaseLabel="Down one semitone"
+          increaseLabel="Up one semitone"
+          resetLabel="Reset to 0"
+        />
+      </div>
+      {!isAdmin && <p className="song-note">Only the room admin controls the player.</p>}
+    </section>
+  );
+}
+
+/** Room challenge: the existing Keep Up mode (room-wide, graded). */
+function RoomChallengeCard() {
+  const isAdmin = useIsAdmin();
+  const playback = useSongStore((s) => s.playback);
+  const running = playback !== null && playback.state !== "stopped" && playback.mode === "keepup";
+
+  if (running) {
+    return (
+      <div className="practice-card live">
+        <span className="practice-card-title">
+          <Icon name="flag" size={14} /> Room challenge
+        </span>
+        <span className="practice-card-desc">
+          {playback.state === "paused" ? "Paused" : "In progress. Everyone is scored."}
+        </span>
+        {isAdmin && (
+          <button className="btn ghost small" onClick={() => emitControl({ type: "stop" })}>
+            End challenge
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const start = () => {
+    // A Room challenge is a fresh Keep Up session: end whatever the player
+    // is doing first (the server only adopts a new mode from "stopped").
+    exitWaitMode();
+    if (playback && playback.state !== "stopped") emitControl({ type: "stop" });
+    emitControl({ type: "play", mode: "keepup" });
+  };
+
+  return (
+    <span
+      className="tooltip-wrap block"
+      data-tip={isAdmin ? undefined : "Only the room admin can start it"}
+    >
+      <button className="practice-card" disabled={!isAdmin} onClick={start}>
+        <span className="practice-card-title">
+          <Icon name="flag" size={14} /> Room challenge
+        </span>
+        <span className="practice-card-desc">The whole room, scored.</span>
+      </button>
+    </span>
+  );
+}
+
+/** On my own: solo Wait mode, local only. */
+function SoloCard() {
+  const playback = useSongStore((s) => s.playback);
+  const solo = useSongStore((s) => s.solo);
   const sharedActive = playback !== null && playback.state !== "stopped";
 
   if (solo.active) {
     return (
-      <div className="song-solo">
-        <span className="mode-picker-label">Solo practice</span>
-        <div className="solo-stats">
+      <div className="practice-card live">
+        <span className="practice-card-title">
+          <Icon name="target" size={14} /> On my own
+        </span>
+        <span className="practice-card-stats">
           <span className="song-hud-good">{solo.correct} hit</span>
           <span className="song-hud-bad">{solo.wrong} wrong</span>
           <b>{solo.accuracy}%</b>
-        </div>
-        <div className="hint">
-          Your live score also floats over the stage. The song moves only while you hold
-          the right keys, for each note's full written length.
-        </div>
-        <button className="btn ghost" onClick={() => exitWaitMode()}>
+        </span>
+        <button className="btn ghost small" onClick={() => exitWaitMode()}>
           Stop practicing
         </button>
       </div>
@@ -313,54 +456,68 @@ function SoloSection() {
   }
 
   return (
-    <div className="song-solo">
-      <span className="mode-picker-label">Solo practice (wait for correct notes)</span>
-      <div className="hint">
-        Practice at your own pace: the song only advances while you hold the right notes
-        for as long as they are written. No timer, no room-wide score.
-        {solo.lastAccuracy !== null && ` Last run: ${solo.lastAccuracy}%.`}
-      </div>
-      <span
-        className="tooltip-wrap block"
-        data-tip={
-          sharedActive
-            ? "Available once the room session is stopped"
-            : "Only you advance the song; others aren't affected"
-        }
+    <span
+      className="tooltip-wrap block"
+      data-tip={sharedActive ? "Available once the room player stops" : undefined}
+    >
+      <button
+        className="practice-card"
+        disabled={sharedActive}
+        onClick={() => {
+          if (!startWaitMode()) toast.error("Solo practice isn't available right now.");
+        }}
       >
-        <button
-          className={`btn ${isAdmin ? "ghost" : "primary"} full`}
-          disabled={sharedActive}
-          onClick={() => {
-            if (!startWaitMode()) toast.error("Solo practice isn't available right now.");
-          }}
-        >
-          <Icon name="target" size={14} /> Practice on my own
-        </button>
-      </span>
-    </div>
+        <span className="practice-card-title">
+          <Icon name="target" size={14} /> On my own
+        </span>
+        <span className="practice-card-desc">Song waits for the right notes.</span>
+        {solo.lastAccuracy !== null && (
+          <span className="practice-card-last">Last run {solo.lastAccuracy}%</span>
+        )}
+      </button>
+    </span>
   );
 }
 
-/** Per-client display toggles; nothing here affects other players. */
-function DisplaySection() {
+function PracticeSection() {
+  return (
+    <section className="song-section" aria-labelledby="song-practice-title">
+      <div className="song-section-head">
+        <h3 className="song-section-title" id="song-practice-title">
+          Practice
+        </h3>
+      </div>
+      <div className="practice-choices">
+        <RoomChallengeCard />
+        <SoloCard />
+      </div>
+    </section>
+  );
+}
+
+/** Per-client display toggle; nothing here affects other players. */
+function DisplayToggle() {
   const noteLabels = useDisplayStore((s) => s.noteLabels);
   const setNoteLabels = useDisplayStore((s) => s.setNoteLabels);
   return (
-    <div className="song-display">
-      <span className="mode-picker-label">Display (only affects you)</span>
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          checked={noteLabels}
-          onChange={(e) => setNoteLabels(e.target.checked)}
-        />
-        Show note names on falling notes
-      </label>
-    </div>
+    <label className="checkbox song-display">
+      <input
+        type="checkbox"
+        checked={noteLabels}
+        onChange={(e) => setNoteLabels(e.target.checked)}
+      />
+      Show note names on falling notes
+    </label>
   );
 }
 
+/*
+ * Song panel structure:
+ *   header   song title + meta, "Change song" (admin)
+ *   Player   transport + position, tempo and transpose steppers
+ *   Practice Room challenge (Keep Up) | On my own (Wait mode)
+ *   display  note-name labels (local)
+ */
 export function SongPanel() {
   const isAdmin = useIsAdmin();
   const song = useSongStore((s) => s.song);
@@ -385,7 +542,7 @@ export function SongPanel() {
             <span className="song-title">
               <Icon name="music" size={14} /> {song.title}
             </span>
-            <span className="hint">
+            <span className="song-meta">
               {formatTime(song.durationSec)} · {song.notes.length} notes
               {loadedBy ? ` · loaded by ${loadedBy}` : ""}
             </span>
@@ -400,12 +557,9 @@ export function SongPanel() {
         <div className="hint">No song loaded yet. The room admin can load one.</div>
       )}
 
-      {isAdmin && <Transport />}
-      <SoloSection />
-      <DisplaySection />
-      {!isAdmin && song && (
-        <div className="hint">Only the room admin can load songs and control playback.</div>
-      )}
+      {song && <PlayerSection />}
+      {song && <PracticeSection />}
+      <DisplayToggle />
     </div>
   );
 }
