@@ -873,8 +873,8 @@ input[type="range"]:focus-visible {
 /* ----------------------------- home page ---------------------------- */
 
 .home-page {
-  /* The home page is one focused column: logo, start actions, live rooms. */
-  --page-max: 800px;
+  /* Logo bar above two cards: Create a room and Join a room. */
+  --page-max: 1040px;
   height: 100%;
   overflow-y: auto;
   display: flex;
@@ -889,7 +889,7 @@ input[type="range"]:focus-visible {
 }
 
 /* Navbar, main column and footer share one frame (--page-max, --page-gutter),
-   so the logo, Start jamming and the lobby start on the same left edge. */
+   so the logo and the create card start on the same left edge. */
 .navbar {
   display: flex;
   align-items: center;
@@ -941,55 +941,43 @@ input[type="range"]:focus-visible {
 }
 
 /*
- * Main column: the start actions first, the live lobby directly below.
- * The lobby can shrink (its room list scrolls inside it), so the page
- * itself never grows a scrollbar on ordinary laptop screens; below the
- * column's minimum height the page scrolls as a whole.
+ * Two cards side by side. The join card is as tall as the create card and
+ * its room list scrolls inside it, so a busy lobby never stretches the page.
  */
 .home-main {
-  flex: 1 1 auto;
-  min-height: 380px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  align-items: stretch;
+  gap: var(--space-5);
   width: 100%;
   max-width: var(--page-max);
   margin: 0 auto;
-  padding: clamp(var(--space-5), 7vh, var(--space-7)) var(--page-gutter) var(--space-5);
+  padding: var(--space-6) var(--page-gutter) var(--space-5);
 }
 
-.home-start {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+.home-main > .home-create {
+  align-self: start;
 }
 
-/* Both buttons share one height so the row reads as one control strip. */
-.start-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: var(--space-3);
-}
-
-.btn.start-btn {
-  padding: var(--space-3) var(--space-5);
-  font-size: var(--type-button-lg-size);
-}
-
-.start-summary {
-  font-size: var(--type-caption-size);
-  font-weight: var(--type-caption-weight);
-  line-height: var(--type-caption-leading);
-  letter-spacing: var(--type-caption-tracking);
-  color: var(--text-dim);
-}
-
-/* Room options modal: the fields, then its own Start jamming. */
-.room-options-form {
+.create-form {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
+}
+
+@media (min-width: 761px) {
+  /* Sizes the grid row by the create card alone; the lobby then fills it. */
+  .home-main > .home-lobby {
+    contain: size;
+  }
+}
+
+@media (max-width: 760px) {
+  .home-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .home-lobby {
@@ -1012,11 +1000,12 @@ input[type="range"]:focus-visible {
   margin-bottom: var(--space-4);
 }
 
+/* Same title style as the create card's "Create a room". */
 .lobby-header h2 {
-  font-size: var(--type-h3-size);
-  font-weight: var(--type-h3-weight);
-  line-height: var(--type-h3-leading);
-  letter-spacing: var(--type-h3-tracking);
+  font-size: var(--type-h2-size);
+  font-weight: var(--type-h2-weight);
+  line-height: var(--type-h2-leading);
+  letter-spacing: var(--type-h2-tracking);
 }
 
 .lobby-header .icon-btn {
@@ -1103,13 +1092,7 @@ input[type="range"]:focus-visible {
   background: var(--success);
 }
 
-/* Phones: the primary action takes the full width (an easy thumb target). */
 @media (max-width: 480px) {
-  .start-actions .btn {
-    flex: 1 1 100%;
-    justify-content: center;
-  }
-
   .home-lobby {
     padding: var(--space-4);
   }

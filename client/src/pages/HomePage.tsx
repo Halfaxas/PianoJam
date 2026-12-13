@@ -8,14 +8,13 @@ import { saveAdminToken } from "../state/profileStore";
 import { toast } from "../state/toastStore";
 import { getInstrument } from "../audio/instruments";
 import { Icon } from "../components/Icon";
-import { Modal } from "../components/Modal";
 
 /*
- * Home page structure, one column:
+ * Home page structure:
  *   navbar (logo + live-room count)
- *   StartPanel: "Start jamming" (defaults) and "Room options" (a modal with
- *               every creation option and its own "Start jamming")
- *   LobbyPanel: live room browser, empty state, join by pasted link or ID
+ *   two cards side by side: CreateRoomCard (every creation option and
+ *   "Create room") and LobbyPanel ("Join a room": live room browser,
+ *   empty state, join by pasted link or ID)
  *   footer
  */
 
@@ -33,7 +32,7 @@ function Logo() {
 }
 
 const VISIBILITY_OPTIONS: { id: RoomVisibility; label: string; hint: string }[] = [
-  { id: "public", label: "Public", hint: "Listed in Live rooms, anyone can join." },
+  { id: "public", label: "Public", hint: "Listed in the room browser, anyone can join." },
   { id: "private", label: "Private", hint: "Listed, but joining needs your invite link." },
   { id: "hidden", label: "Hidden", hint: "Not listed anywhere; invite link only." },
 ];
@@ -46,7 +45,7 @@ interface RoomOptions {
   visibility: RoomVisibility;
 }
 
-/** "Start jamming" defaults: a public solo-instrument room for 4, chat on. */
+/** Defaults for the create form and the empty state's "Start a public room": a public solo-instrument room for 4, chat on. */
 const DEFAULT_OPTIONS: RoomOptions = {
   name: "",
   maxPlayers: 4,
@@ -55,17 +54,7 @@ const DEFAULT_OPTIONS: RoomOptions = {
   visibility: "public",
 };
 
-function describeOptions(o: RoomOptions): string {
-  const visibility = VISIBILITY_OPTIONS.find((v) => v.id === o.visibility)!.label;
-  return [
-    `${visibility} room`,
-    o.soundMode === "orchestra" ? "Orchestra" : "Solo instrument",
-    `${o.maxPlayers} ${o.maxPlayers === 1 ? "player" : "players"}`,
-    o.chatEnabled ? "Chat on" : "Chat off",
-  ].join(" · ");
-}
-
-/** Creates a room and navigates into it. Shared by the start panel, the options modal and the lobby's empty state. */
+/** Creates a room and navigates into it. Shared by the create card and the lobby's empty state. */
 function useCreateRoom() {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
@@ -133,8 +122,19 @@ function RoomOptionsFields({
         />
       </label>
 
+      <label>
+        Max players: {options.maxPlayers}
+        <input
+          type="range"
+          min={ROOM_LIMITS.minPlayers}
+          max={ROOM_LIMITS.maxPlayers}
+          value={options.maxPlayers}
+          onChange={(e) => onChange({ maxPlayers: Number(e.target.value) })}
+        />
+      </label>
+
       <div className="mode-picker">
-        <span className="mode-picker-label">Sound</span>
+        <span className="mode-picker-label">Sound packs</span>
         <label className={`mode-option${options.soundMode === "admin" ? " selected" : ""}`}>
           <input
             type="radio"
@@ -181,16 +181,6 @@ function RoomOptionsFields({
         </div>
       </div>
 
-      <label>
-        Max players: {options.maxPlayers}
-        <input
-          type="range"
-          min={ROOM_LIMITS.minPlayers}
-          max={ROOM_LIMITS.maxPlayers}
-          value={options.maxPlayers}
-          onChange={(e) => onChange({ maxPlayers: Number(e.target.value) })}
-        />
-      </label>
 
       <label className="checkbox">
         <input
@@ -204,82 +194,34 @@ function RoomOptionsFields({
   );
 }
 
-/**
- * Room options chosen in the modal. Kept at module level so closing and
- * reopening the modal (or leaving the home page and coming back) within
- * this tab keeps what the player picked.
- */
-let savedOptions: RoomOptions = DEFAULT_OPTIONS;
-
-function RoomOptionsModal({
-  onClose,
+function CreateRoomCard({
   create,
   busy,
 }: {
-  onClose: () => void;
   create: (options: RoomOptions) => void;
   busy: boolean;
 }) {
-  const [options, setOptions] = useState<RoomOptions>(savedOptions);
-  const update = (patch: Partial<RoomOptions>) => {
-    const next = { ...options, ...patch };
-    savedOptions = next;
-    setOptions(next);
-  };
+  const [options, setOptions] = useState<RoomOptions>(DEFAULT_OPTIONS);
 
   return (
-    <Modal title="Room options" onClose={onClose} width={460}>
+    <section className="card home-create" aria-labelledby="create-title">
+      <h2 id="create-title">Create a room</h2>
       <form
-        className="room-options-form"
+        className="create-form"
         onSubmit={(e) => {
           e.preventDefault();
           create(options);
         }}
       >
-        <RoomOptionsFields options={options} onChange={update} />
-        <button type="submit" className="btn primary full start-btn" disabled={busy}>
-          {busy ? "Starting…" : "Start jamming"}
+        <RoomOptionsFields
+          options={options}
+          onChange={(patch) => setOptions((o) => ({ ...o, ...patch }))}
+        />
+        <button type="submit" className="btn primary full" disabled={busy}>
+          {busy ? "Creating…" : "Create room"}
           {busy && <span className="spinner" />}
         </button>
       </form>
-    </Modal>
-  );
-}
-
-function StartPanel({
-  create,
-  busy,
-}: {
-  create: (options: RoomOptions) => void;
-  busy: boolean;
-}) {
-  const [optionsOpen, setOptionsOpen] = useState(false);
-
-  return (
-    <section className="home-start" aria-label="Start a room">
-      <div className="start-actions">
-        <button
-          className="btn primary start-btn"
-          onClick={() => create(DEFAULT_OPTIONS)}
-          disabled={busy}
-        >
-          {busy ? "Starting…" : "Start jamming"}
-          {busy && <span className="spinner" />}
-        </button>
-        <button
-          type="button"
-          className="btn ghost start-btn"
-          aria-haspopup="dialog"
-          onClick={() => setOptionsOpen(true)}
-        >
-          <Icon name="sliders" /> Room options
-        </button>
-      </div>
-      <p className="start-summary">{describeOptions(DEFAULT_OPTIONS)}</p>
-
-      {optionsOpen && (
-        <RoomOptionsModal onClose={() => setOptionsOpen(false)} create={create} busy={busy} />
-      )}
     </section>
   );
 }
@@ -326,7 +268,7 @@ function LobbyPanel({
   return (
     <section className="home-lobby" aria-labelledby="lobby-title">
       <div className="lobby-header">
-        <h2 id="lobby-title">Live rooms</h2>
+        <h2 id="lobby-title">Join a room</h2>
         {rooms && rooms.length > 0 && <span className="lobby-count">{rooms.length}</span>}
         <button className="icon-btn" onClick={refresh} title="Refresh list" aria-label="Refresh list">
           <Icon name="refresh" size={14} />
@@ -423,7 +365,7 @@ export function HomePage() {
       </nav>
 
       <main className="home-main">
-        <StartPanel create={create} busy={busy} />
+        <CreateRoomCard create={create} busy={busy} />
         <LobbyPanel
           rooms={rooms}
           refresh={refresh}
