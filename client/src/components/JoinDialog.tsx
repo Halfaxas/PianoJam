@@ -73,47 +73,53 @@ export function JoinDialog({ roomId }: Props) {
         aria-modal="true"
         aria-label="Joining room"
       >
-        <h2>Joining room</h2>
-        <p className="hint">Pick a nickname and an avatar for this session.</p>
-
-        <div className="avatar-header">
-          <span>Nickname</span>
-          <button
-            type="button"
-            className="btn ghost"
-            onClick={() => setNickname(randomNickname())}
-          >
-            Surprise me
-          </button>
+        <div className="card-intro">
+          <h2>Joining room</h2>
+          <p className="hint">Pick a nickname and an avatar for this session.</p>
         </div>
-        <label className="join-nickname">
-          <input
-            value={nickname}
-            maxLength={ROOM_LIMITS.nicknameMax}
-            placeholder="e.g. NimbleFingers"
-            aria-label="Nickname"
-            onChange={(e) => setNickname(e.target.value)}
-            autoFocus
-          />
-        </label>
-        {error && <div className="join-error">{error}</div>}
 
-        <div className="avatar-header">
-          <span>Avatar</span>
-        </div>
-        <div className="avatar-grid">
-          {AVATARS.map((id) => (
+        <div className="join-field">
+          <div className="avatar-header">
+            <span>Nickname</span>
             <button
               type="button"
-              key={id}
-              className={`avatar-option${avatar === id ? " selected" : ""}`}
-              aria-pressed={avatar === id}
-              onClick={() => setAvatar(id)}
-              title={id}
+              className="btn ghost small"
+              onClick={() => setNickname(randomNickname())}
             >
-              <img src={`/avatars/${id}.svg`} alt={id} />
+              Surprise me
             </button>
-          ))}
+          </div>
+          <label className="join-nickname">
+            <input
+              value={nickname}
+              maxLength={ROOM_LIMITS.nicknameMax}
+              placeholder="e.g. NimbleFingers"
+              aria-label="Nickname"
+              onChange={(e) => setNickname(e.target.value)}
+              autoFocus
+            />
+          </label>
+          {error && <div className="join-error">{error}</div>}
+        </div>
+
+        <div className="join-field">
+          <div className="avatar-header">
+            <span>Avatar</span>
+          </div>
+          <div className="avatar-grid">
+            {AVATARS.map((id) => (
+              <button
+                type="button"
+                key={id}
+                className={`avatar-option${avatar === id ? " selected" : ""}`}
+                aria-pressed={avatar === id}
+                onClick={() => setAvatar(id)}
+                title={id}
+              >
+                <img src={`/avatars/${id}.svg`} alt={id} />
+              </button>
+            ))}
+          </div>
         </div>
 
         <button className="btn primary full" disabled={busy || !nickname.trim()}>
