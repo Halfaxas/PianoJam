@@ -53,14 +53,14 @@ export function MetronomePanel() {
         <button className="btn ghost" aria-label="Speed up by 1 BPM" onClick={() => setBpm(bpm + 1)}>+1</button>
       </div>
       {isAdmin && (
-        <button className="btn ghost full" onClick={startForEveryone}>
-          <Icon name="crown" size={14} /> Start for everyone
-        </button>
-      )}
-      {isAdmin && (
-        <div className="hint center-text">
-          Starts the metronome on every player's device to coordinate the room. Anyone can
-          stop their own.
+        <div className="metronome-room">
+          <button className="btn ghost full" onClick={startForEveryone}>
+            <Icon name="crown" size={14} /> Start for everyone
+          </button>
+          <div className="hint center-text">
+            Starts the metronome on every player's device to coordinate the room. Anyone can
+            stop their own.
+          </div>
         </div>
       )}
     </div>
